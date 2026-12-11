@@ -12,6 +12,7 @@ expression: "Report::new(Some(with_presence(battery(42))))"
     "source": "battery",
     "battery_percent": 42,
     "charging": false,
+    "charge_held": false,
     "battery_current_ma": -770,
     "battery_voltage_mv": 12700,
     "battery_watts": -9.78,

@@ -55,6 +55,10 @@ pub struct Power {
     pub source: Source,
     pub percent: Percent,
     pub charging: bool,
+    /// The battery controller is holding the charge back on purpose, as
+    /// Optimized Battery Charging or a charge limit does, and may run the
+    /// machine from the battery meanwhile.
+    pub charge_held: bool,
     pub current: Milliamps,
     pub voltage: Millivolts,
     pub adapter: Option<Watts>,
@@ -76,6 +80,12 @@ const DRAIN_THRESHOLD: Milliamps = Milliamps(-100);
 const CONSERVE_AT_OR_BELOW: Percent = Percent(50);
 /// Below this charge, heavy work stops whatever the source.
 const MINIMAL_BELOW: Percent = Percent(20);
+/// A charger this strong covers a full-speed build: the machine drew about
+/// 40 W with every core loaded.
+const STRONG_CHARGER: Watts = Watts(60);
+/// A held charge counts as deliberate only above this. A battery still
+/// draining below it on a strong charger is not being held for its health.
+const HOLD_TRUSTED_ABOVE: Percent = Percent(50);
 
 impl Power {
     /// Power into (positive) or out of (negative) the battery.
@@ -86,6 +96,13 @@ impl Power {
 
     fn draining(&self) -> bool {
         self.current.0 < DRAIN_THRESHOLD.0
+    }
+
+    /// Draining on AC only because the charge is on hold, with a charger that
+    /// takes the load back once the battery reaches its hold level.
+    fn draining_to_hold(&self) -> bool {
+        let strong = self.adapter.is_some_and(|w| w.0 >= STRONG_CHARGER.0);
+        self.charge_held && strong && self.percent > HOLD_TRUSTED_ABOVE
     }
 }
 
@@ -117,7 +134,7 @@ impl Snapshot {
         // On AC the battery matters only when the charger is losing; on
         // battery it always drains, so the charge left decides.
         let draining = match power.source {
-            Source::Ac => power.draining(),
+            Source::Ac => power.draining() && !power.draining_to_hold(),
             Source::Battery => true,
         };
         let comfortable = match power.source {
@@ -143,6 +160,9 @@ impl Snapshot {
         let outflow = (-power.battery_watts()).max(0.0);
         match (power.source, power.adapter) {
             (Source::Ac, _) if !power.draining() => "on AC, battery holding".to_string(),
+            (Source::Ac, Some(Watts(w))) if power.draining_to_hold() => {
+                format!("on AC ({w} W), charge on hold, battery draining {outflow:.1} W")
+            }
             (Source::Ac, Some(Watts(w))) => {
                 format!("on AC ({w} W) but battery draining {outflow:.1} W")
             }
@@ -184,6 +204,7 @@ pub struct PowerReport {
     pub source: Source,
     pub battery_percent: Percent,
     pub charging: bool,
+    pub charge_held: bool,
     pub battery_current_ma: Milliamps,
     pub battery_voltage_mv: Millivolts,
     pub battery_watts: f64,
@@ -212,6 +233,7 @@ impl Report {
                 source: p.source,
                 battery_percent: p.percent,
                 charging: p.charging,
+                charge_held: p.charge_held,
                 battery_current_ma: p.current,
                 battery_voltage_mv: p.voltage,
                 battery_watts: (p.battery_watts() * 100.0).round() / 100.0,
@@ -267,6 +289,7 @@ mod tests {
                 source: Source::Ac,
                 percent: Percent(percent),
                 charging: false,
+                charge_held: false,
                 current: Milliamps(current),
                 voltage: Millivolts(12_700),
                 adapter: Some(Watts(30)),
@@ -281,6 +304,7 @@ mod tests {
                 source: Source::Battery,
                 percent: Percent(percent),
                 charging: false,
+                charge_held: false,
                 current: Milliamps(-770),
                 voltage: Millivolts(12_700),
                 adapter: None,
@@ -315,6 +339,58 @@ mod tests {
     #[test]
     fn ac_draining_below_twenty_is_minimal() {
         assert_eq!(ac(-480, 19).tier(), Tier::Minimal);
+    }
+
+    fn held(adapter: u32, percent: u8) -> Snapshot {
+        let mut snapshot = ac(-528, percent);
+        if let Some(power) = snapshot.power.as_mut() {
+            power.charge_held = true;
+            power.adapter = Some(Watts(adapter));
+        }
+        snapshot
+    }
+
+    #[test]
+    fn draining_to_a_charge_hold_on_a_strong_charger_is_full() {
+        assert_eq!(held(140, 83).tier(), Tier::Full);
+        assert_eq!(held(60, 51).tier(), Tier::Full);
+        assert_eq!(
+            held(140, 83).reason(),
+            "on AC (140 W), charge on hold, battery draining 6.7 W"
+        );
+    }
+
+    #[test]
+    fn charge_hold_on_a_weak_charger_still_conserves() {
+        assert_eq!(held(59, 83).tier(), Tier::Conserve);
+        assert_eq!(
+            held(59, 83).reason(),
+            "on AC (59 W) but battery draining 6.7 W"
+        );
+    }
+
+    #[test]
+    fn charge_hold_is_not_trusted_at_or_below_half() {
+        assert_eq!(held(140, 50).tier(), Tier::Conserve);
+        assert_eq!(held(140, 19).tier(), Tier::Minimal);
+    }
+
+    #[test]
+    fn charge_hold_without_a_known_adapter_still_conserves() {
+        let mut snapshot = held(140, 83);
+        if let Some(power) = snapshot.power.as_mut() {
+            power.adapter = None;
+        }
+        assert_eq!(snapshot.tier(), Tier::Conserve);
+    }
+
+    #[test]
+    fn strong_charger_draining_without_a_hold_conserves() {
+        let mut snapshot = held(140, 83);
+        if let Some(power) = snapshot.power.as_mut() {
+            power.charge_held = false;
+        }
+        assert_eq!(snapshot.tier(), Tier::Conserve);
     }
 
     #[test]
@@ -390,6 +466,7 @@ mod tests {
         assert_eq!(json["power"]["battery_current_ma"], -480);
         assert_eq!(json["power"]["battery_watts"], -6.1);
         assert_eq!(json["power"]["adapter_watts"], 30);
+        assert_eq!(json["power"]["charge_held"], false);
         assert!(json.get("presence").is_none());
     }
 }
