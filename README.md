@@ -95,25 +95,25 @@ back to a fixed 80 columns.
 **Line 1** (always present, never collapses): session and weekly usage
 bars with time-until-reset, plus the model name.
 
-**Line 2** (collapses from right to left at narrow widths): the power
-segment, context-window percentage, pace pendulum, session cost, duration,
-lines added/removed, and pull-request status when Claude Code surfaces it.
+**Line 2** (collapses from right to left at narrow widths): context-window
+percentage, pace pendulum, session cost, duration, lines added/removed, and
+pull-request status when Claude Code surfaces it.
 
-The power segment (macOS only) appears on battery, or on AC when the
-tier is not `full`, as when the charger cannot keep up:
-
-```
-Pwr conserve 30W -6.1W 78%
-```
-
-That is the work tier, the charger's rating (`bat` on battery), the power
-flowing into or out of the battery, and the charge. The tier is yellow at
-`conserve` and red at `minimal`; see [`state`](#state) for the rules. It is
-the last segment line 2 drops.
-
-**Line 3**: working directory, git branch, and `N unsigned` when the
+**Line 3**: working directory, git branch, `N unsigned` when the
 repository signs commits by default (`commit.gpgsign`), has a remote, and
-holds commits that are on no remote and carry no signature.
+holds commits that are on no remote and carry no signature, and a power
+icon (macOS only).
+
+The power icon shows one of four states:
+
+| State | When | Nerd | Plain |
+| --- | --- | --- | --- |
+| Plugged in | on AC, tier `full` | plug | `AC` |
+| On battery | on battery, tier `full` | full battery | `Bat` |
+| Conserve | tier `conserve`, on battery or on a charger that cannot keep up | half battery, yellow | `Bat`, yellow |
+| Minimal | tier `minimal` | empty battery, red | `Bat`, red |
+
+See [`state`](#state) for the tier rules.
 
 When the parsed stdin lacks a field (older Claude Code, API-plan
 accounts, sessions without a PR, etc.), the corresponding segment is

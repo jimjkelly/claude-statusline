@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `claude-statusline state` prints screen-lock, idle time, battery and
   charger readings, and a work tier (`full`, `conserve`, `minimal`) as JSON.
   macOS only; elsewhere it reports `{"supported":false}`.
-- A power segment leading line 2, shown on battery or when the battery
-  drains on AC.
+- A power icon at the end of line 3: a plug on AC, a battery on battery, and
+  yellow or red battery icons at tiers `conserve` and `minimal`.
 - An `N unsigned` segment on line 3 counting unsigned commits that are on no
   remote, in repositories that sign by default.
 
