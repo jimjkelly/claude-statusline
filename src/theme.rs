@@ -1,3 +1,16 @@
+/// The power states the statusline tells apart, one glyph each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PowerState {
+    /// On AC at tier `full`.
+    Plugged,
+    /// On battery at tier `full`.
+    Battery,
+    /// Tier `conserve`, on battery or on a charger that cannot keep up.
+    Conserve,
+    /// Tier `minimal`.
+    Minimal,
+}
+
 /// Theme picks between plain text labels and Nerd Font glyphs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
@@ -63,10 +76,16 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn power(self) -> &'static str {
-        match self {
-            Self::Plain => "Pwr ",
-            Self::Nerd => "\u{f0e7} ", // nf-fa-bolt
+    pub fn power(self, state: PowerState) -> &'static str {
+        match (self, state) {
+            (Self::Plain, PowerState::Plugged) => "AC",
+            (Self::Plain, PowerState::Battery | PowerState::Conserve | PowerState::Minimal) => {
+                "Bat"
+            }
+            (Self::Nerd, PowerState::Plugged) => "\u{f1e6}", // nf-fa-plug
+            (Self::Nerd, PowerState::Battery) => "\u{f240}", // nf-fa-battery_full
+            (Self::Nerd, PowerState::Conserve) => "\u{f242}", // nf-fa-battery_half
+            (Self::Nerd, PowerState::Minimal) => "\u{f244}", // nf-fa-battery_empty
         }
     }
 }
@@ -87,5 +106,21 @@ mod tests {
         let s = Theme::Nerd.sess();
         assert_ne!(s, "Sess");
         assert!(s.chars().count() >= 1);
+    }
+
+    #[test]
+    fn nerd_gives_each_power_state_its_own_glyph() {
+        let glyphs = [
+            PowerState::Plugged,
+            PowerState::Battery,
+            PowerState::Conserve,
+            PowerState::Minimal,
+        ]
+        .map(|state| Theme::Nerd.power(state));
+        for (i, a) in glyphs.iter().enumerate() {
+            for b in &glyphs[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
     }
 }

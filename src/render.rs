@@ -7,10 +7,10 @@ use crate::bar;
 use crate::color::{self, Color};
 use crate::format;
 use crate::git::MAX_SCANNED_COMMITS;
-use crate::host::{Snapshot, Source, Tier, Watts};
+use crate::host::{Snapshot, Source, Tier};
 use crate::input::Input;
 use crate::pace;
-use crate::theme::Theme;
+use crate::theme::{PowerState, Theme};
 
 /// Facts about the machine and checkout that do not come from Claude Code's
 /// stdin.
@@ -167,30 +167,30 @@ fn pr_segment(input: &Input, out: &mut String) {
     let _ = write!(out, "#{} {}", pr.number, pr.review_state);
 }
 
-/// Shown on battery or whenever the tier is not `full`; hidden on AC at
-/// `full`, where there is nothing to act on.
-fn power_segment(host: Option<Snapshot>, opts: RenderOptions, out: &mut String) {
-    let Some(snapshot) = host else { return };
-    let Some(power) = snapshot.power else { return };
-    let tier = snapshot.tier();
-    if power.source == Source::Ac && tier == Tier::Full {
-        return;
-    }
-    let color = match tier {
-        Tier::Full => Color::Default,
-        Tier::Conserve => Color::Yellow,
-        Tier::Minimal => Color::Red,
+/// One icon for the power state: wall power or battery at `full`, otherwise
+/// the tier, whichever the source. `None` without a battery reading.
+fn power_state(host: Option<Snapshot>) -> Option<PowerState> {
+    let snapshot = host?;
+    let power = snapshot.power?;
+    let state = match (snapshot.tier(), power.source) {
+        (Tier::Full, Source::Ac) => PowerState::Plugged,
+        (Tier::Full, Source::Battery) => PowerState::Battery,
+        (Tier::Conserve, _) => PowerState::Conserve,
+        (Tier::Minimal, _) => PowerState::Minimal,
     };
-    out.push_str(opts.theme.power());
-    paint(out, color, opts.color_enabled, tier.as_str());
-    match (power.source, power.adapter) {
-        (Source::Ac, Some(Watts(w))) => {
-            let _ = write!(out, " {w}W");
-        }
-        (Source::Ac, None) => out.push_str(" AC"),
-        (Source::Battery, _) => out.push_str(" bat"),
-    }
-    let _ = write!(out, " {:+.1}W {}%", power.battery_watts(), power.percent.0);
+    Some(state)
+}
+
+fn power_segment(host: Option<Snapshot>, opts: RenderOptions) -> Option<String> {
+    let state = power_state(host)?;
+    let color = match state {
+        PowerState::Plugged | PowerState::Battery => Color::Default,
+        PowerState::Conserve => Color::Yellow,
+        PowerState::Minimal => Color::Red,
+    };
+    let mut out = String::new();
+    paint(&mut out, color, opts.color_enabled, opts.theme.power(state));
+    Some(out)
 }
 
 struct Segment {
@@ -204,13 +204,10 @@ fn push_if_nonempty(segs: &mut Vec<Segment>, kind: &'static str, body: String) {
     }
 }
 
-fn line_two_segments(input: &Input, host: Option<Snapshot>, opts: RenderOptions) -> Vec<Segment> {
+fn line_two_segments(input: &Input, opts: RenderOptions) -> Vec<Segment> {
     let mut segs: Vec<Segment> = Vec::new();
 
     let mut tmp = String::new();
-    power_segment(host, opts, &mut tmp);
-    push_if_nonempty(&mut segs, "power", std::mem::take(&mut tmp));
-
     ctx_segment(input, opts, &mut tmp);
     push_if_nonempty(&mut segs, "ctx", std::mem::take(&mut tmp));
 
@@ -237,13 +234,14 @@ fn join_segments(segs: &[Segment]) -> String {
     bodies.join(" · ")
 }
 
-/// Render line 2: power, ctx bar, pace, cost, duration, lines, pr.
+/// Render line 2: ctx bar, pace, cost, duration, lines, pr.
 #[must_use]
-pub fn line_two(input: &Input, host: Option<Snapshot>, opts: RenderOptions) -> String {
-    join_segments(&line_two_segments(input, host, opts))
+pub fn line_two(input: &Input, opts: RenderOptions) -> String {
+    join_segments(&line_two_segments(input, opts))
 }
 
-/// Render line 3: working directory, git branch, and unsigned commits.
+/// Render line 3: working directory, git branch, unsigned commits, and the
+/// power icon.
 #[must_use]
 pub fn line_three(input: &Input, local: Local<'_>, opts: RenderOptions) -> String {
     let mut parts: Vec<String> = Vec::new();
@@ -279,6 +277,10 @@ pub fn line_three(input: &Input, local: Local<'_>, opts: RenderOptions) -> Strin
         parts.push(s);
     }
 
+    if let Some(s) = power_segment(local.host, opts) {
+        parts.push(s);
+    }
+
     parts.join(" · ")
 }
 
@@ -301,16 +303,16 @@ fn visible_width(s: &str) -> usize {
     count
 }
 
-const DROP_ORDER: &[&str] = &["lines", "duration", "pr", "cost", "pace", "ctx", "power"];
+const DROP_ORDER: &[&str] = &["lines", "duration", "pr", "cost", "pace", "ctx"];
 
 /// Render the full three-line statusline with responsive collapse.
 ///
 /// Drops low-priority segments from line 2 when the joined width exceeds
 /// `opts.columns`. If line 1 still overflows, shrinks the session/weekly
-/// bars from 12 to 4 cells. Line 3 (dir + branch) is never collapsed.
+/// bars from 12 to 4 cells. Line 3 is never collapsed.
 #[must_use]
 pub fn render(input: &Input, local: Local<'_>, opts: RenderOptions) -> String {
-    let mut segs = line_two_segments(input, local.host, opts);
+    let mut segs = line_two_segments(input, opts);
     let mut line2 = join_segments(&segs);
     let max = opts.columns;
 
@@ -345,7 +347,7 @@ pub fn render(input: &Input, local: Local<'_>, opts: RenderOptions) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::{Milliamps, Millivolts, Percent, Power};
+    use crate::host::{Milliamps, Millivolts, Percent, Power, Watts};
 
     #[expect(
         clippy::unwrap_used,
@@ -386,44 +388,61 @@ mod tests {
         )
     }
 
+    fn last_line(local: Local<'_>, color: bool) -> String {
+        render_wide(local, color)
+            .lines()
+            .last()
+            .unwrap_or_default()
+            .to_owned()
+    }
+
     #[test]
-    fn power_hidden_on_ac_at_full() {
+    fn plug_on_ac_at_full() {
         let local = Local {
             host: Some(host(Source::Ac, 0, 100, Some(140))),
             ..on_main()
         };
-        assert!(!render_wide(local, false).contains("Pwr"));
+        assert!(last_line(local, false).ends_with("main · AC"));
     }
 
     #[test]
-    fn power_hidden_without_a_battery() {
+    fn plug_while_draining_to_a_charge_hold() {
+        let mut snapshot = host(Source::Ac, -770, 80, Some(140));
+        if let Some(power) = snapshot.power.as_mut() {
+            power.charge_held = true;
+        }
+        let local = Local {
+            host: Some(snapshot),
+            ..on_main()
+        };
+        assert!(last_line(local, false).ends_with("main · AC"));
+    }
+
+    #[test]
+    fn no_power_icon_without_a_battery() {
         let local = Local {
             host: Some(Snapshot::default()),
             ..on_main()
         };
-        assert!(!render_wide(local, false).contains("Pwr"));
+        assert!(last_line(local, false).ends_with("main"));
     }
 
     #[test]
-    fn power_shown_on_battery_even_at_full() {
+    fn battery_at_full_is_uncolored() {
         let local = Local {
             host: Some(host(Source::Battery, -770, 82, None)),
             ..on_main()
         };
-        assert!(render_wide(local, false).contains("Pwr full bat -9.8W 82%"));
+        assert!(last_line(local, true).ends_with("main · Bat"));
     }
 
     #[test]
-    fn power_shown_on_draining_charger() {
+    fn losing_charger_shows_conserve_in_yellow() {
         let local = Local {
             host: Some(host(Source::Ac, -480, 78, Some(30))),
             ..on_main()
         };
-        let line2 = render_wide(local, false).lines().nth(1).map(str::to_owned);
-        assert_eq!(
-            line2.as_deref().and_then(|l| l.split(" · ").next()),
-            Some("Pwr conserve 30W -6.1W 78%")
-        );
+        assert!(last_line(local, true).ends_with("\u{1b}[33mBat\u{1b}[0m"));
     }
 
     #[test]
@@ -432,11 +451,11 @@ mod tests {
             host: Some(host(Source::Battery, -770, 15, None)),
             ..on_main()
         };
-        assert!(render_wide(local, true).contains("\u{1b}[31mminimal\u{1b}[0m"));
+        assert!(last_line(local, true).ends_with("\u{1b}[31mBat\u{1b}[0m"));
     }
 
     #[test]
-    fn power_outlasts_other_segments_when_narrow() {
+    fn power_survives_a_narrow_terminal() {
         let local = Local {
             host: Some(host(Source::Ac, -480, 78, Some(30))),
             ..on_main()
@@ -446,8 +465,7 @@ mod tests {
             local,
             RenderOptions::new(Theme::Plain, false, NOW_EPOCH, 40),
         );
-        assert!(out.contains("Pwr conserve"));
-        assert!(!out.contains("Ctx ["));
+        assert!(out.ends_with("main · Bat"));
     }
 
     #[test]
@@ -519,7 +537,7 @@ mod tests {
     fn line_two_full_fixture() {
         let input = fixture();
         let opts = RenderOptions::new(Theme::Plain, false, NOW_EPOCH, 200);
-        let s = line_two(&input, None, opts);
+        let s = line_two(&input, opts);
         assert!(s.contains("Ctx ["));
         assert!(s.contains("Pace ["));
         assert!(s.contains("$1.23"));
@@ -549,7 +567,7 @@ mod tests {
         let bytes = include_bytes!("../tests/fixtures/minimal.json");
         let input = Input::from_reader(&bytes[..]).unwrap();
         let opts = RenderOptions::new(Theme::Plain, false, 0, 200);
-        let s = line_two(&input, None, opts);
+        let s = line_two(&input, opts);
         assert!(!s.contains("Ctx"));
         assert!(!s.contains("Pace"));
         assert!(!s.contains('$'));

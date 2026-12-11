@@ -106,17 +106,6 @@ impl Power {
     }
 }
 
-impl Tier {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::Conserve => "conserve",
-            Self::Minimal => "minimal",
-        }
-    }
-}
-
 /// One reading of the machine. Either half is `None` when it cannot be read:
 /// no GUI session for presence, no battery for power.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
