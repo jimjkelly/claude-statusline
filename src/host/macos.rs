@@ -58,6 +58,7 @@ pub(super) fn power() -> Option<Power> {
         },
         percent: percent(int(props, "CurrentCapacity")?, int(props, "MaxCapacity")?)?,
         charging: flag(props, "IsCharging").unwrap_or(false),
+        charge_held: external && charge_held(props),
         current: Milliamps(i32::try_from(int(props, "Amperage")?).ok()?),
         voltage: Millivolts(u32::try_from(int(props, "Voltage")?).ok()?),
         adapter: if external { adapter(props) } else { None },
@@ -82,6 +83,21 @@ fn adapter(props: &Properties) -> Option<Watts> {
     // as its parent.
     let details = unsafe { properties(details) };
     u32::try_from(int(details, "Watts")?).ok().map(Watts)
+}
+
+/// `ChargerData.NotChargingReason` is a bit set, zero when nothing stops the
+/// charger; Optimized Battery Charging and charge limits set it.
+fn charge_held(props: &Properties) -> bool {
+    let Some(charger) = get(props, "ChargerData") else {
+        return false;
+    };
+    let Some(charger) = charger.downcast_ref::<CFDictionary>() else {
+        return false;
+    };
+    // SAFETY: a nested IORegistry dictionary has the same key and value types
+    // as its parent.
+    let charger = unsafe { properties(charger) };
+    int(charger, "NotChargingReason").is_some_and(|reason| reason != 0)
 }
 
 /// Copy the `AppleSmartBattery` service's properties; `None` without a battery.

@@ -29,6 +29,7 @@ fn snapshot_full_plain_conserve_unsigned() {
             source: Source::Ac,
             percent: Percent(78),
             charging: false,
+            charge_held: false,
             current: Milliamps(-480),
             voltage: Millivolts(12_700),
             adapter: Some(Watts(30)),

@@ -100,7 +100,7 @@ segment, context-window percentage, pace pendulum, session cost, duration,
 lines added/removed, and pull-request status when Claude Code surfaces it.
 
 The power segment (macOS only) appears on battery, or on AC when the
-battery is draining because the charger cannot keep up:
+tier is not `full`, as when the charger cannot keep up:
 
 ```
 Pwr conserve 30W -6.1W 78%
@@ -132,6 +132,7 @@ as one line of JSON, for hooks and scripts:
     "source": "ac",
     "battery_percent": 78,
     "charging": false,
+    "charge_held": false,
     "battery_current_ma": -480,
     "battery_voltage_mv": 12700,
     "battery_watts": -6.1,
@@ -143,14 +144,18 @@ as one line of JSON, for hooks and scripts:
 ```
 
 `presence` is absent without a GUI session, and `power` when there is no
-readable battery. `adapter_watts` is `null` on battery. Off macOS the output
-is `{"supported":false}`.
+readable battery. `adapter_watts` is `null` on battery. `charge_held` is
+true on AC while the battery controller holds the charge back on purpose
+(`ChargerData.NotChargingReason` is non-zero), as Optimized Battery Charging
+and charge limits do; macOS may run the machine from the battery meanwhile.
+Off macOS the output is `{"supported":false}`.
 
 The tier suggests how hard to work:
 
 | Source | Battery | Tier |
 | --- | --- | --- |
 | AC, battery holding (current ≥ −100 mA) | any | `full` |
+| AC ≥ 60 W, battery draining with `charge_held` | > 50% | `full` |
 | AC, battery draining | ≥ 20% | `conserve` |
 | AC, battery draining | < 20% | `minimal` |
 | battery | > 50% | `full` |

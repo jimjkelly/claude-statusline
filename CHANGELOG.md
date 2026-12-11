@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `state` reports `charge_held`, true on AC while Optimized Battery Charging
+  or a charge limit holds the charge back. A battery draining to such a hold
+  on a charger of 60 W or more, above 50%, is now tier `full`.
+
 - `claude-statusline state` prints screen-lock, idle time, battery and
   charger readings, and a work tier (`full`, `conserve`, `minimal`) as JSON.
   macOS only; elsewhere it reports `{"supported":false}`.

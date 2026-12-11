@@ -370,6 +370,7 @@ mod tests {
                 source,
                 percent: Percent(percent),
                 charging: false,
+                charge_held: false,
                 current: Milliamps(current),
                 voltage: Millivolts(12_700),
                 adapter: adapter.map(Watts),
