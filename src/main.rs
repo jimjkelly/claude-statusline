@@ -9,6 +9,7 @@ use claude_statusline::host::{self, Report};
 use claude_statusline::input::Input;
 use claude_statusline::render::{render, Local, RenderOptions};
 use claude_statusline::theme::Theme;
+use claude_statusline::usage::{self, UsageReport};
 
 /// Shown whenever stdin is empty or unparseable. Claude Code renders our
 /// stdout verbatim, so we always emit something rather than failing.
@@ -91,14 +92,31 @@ fn run(args: &Cli) -> anyhow::Result<String> {
         unsigned_commits,
         host: host::read_power(),
     };
-    let opts = RenderOptions::new(theme, color_on, now_epoch(), columns());
+    let now = now_epoch();
+    record_usage(&input, now, args.debug);
+    let opts = RenderOptions::new(theme, color_on, now, columns());
 
     Ok(render(&input, local, opts))
 }
 
+/// Record the rate limits this render saw for `state`. A failure must not
+/// disturb the render, so it is reported only under `--debug`.
+fn record_usage(input: &Input, now: i64, debug: bool) {
+    let Some(path) = usage::snapshot_path() else {
+        return;
+    };
+    if let Err(e) = usage::record(&path, &input.rate_limits, now) {
+        if debug {
+            let mut err = io::stderr().lock();
+            let _ = writeln!(err, "claude-statusline: cannot record usage: {e}");
+        }
+    }
+}
+
 /// The `state` subcommand: machine state as one line of JSON.
 fn state() -> anyhow::Result<String> {
-    Ok(serde_json::to_string(&Report::new(host::read()))?)
+    let usage = UsageReport::read(usage::snapshot_path().as_deref(), now_epoch());
+    Ok(serde_json::to_string(&Report::new(host::read(), usage))?)
 }
 
 fn main() -> anyhow::Result<()> {

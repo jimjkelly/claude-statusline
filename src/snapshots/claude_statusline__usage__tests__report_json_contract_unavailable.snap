@@ -1,0 +1,12 @@
+---
+source: src/usage.rs
+expression: "UsageReport::new(&Loaded::Missing, 1_100)"
+---
+{
+  "status": "unavailable",
+  "reason": "Claude Code has not reported rate limits yet: it needs a claude.ai subscription login, v2.1.80 or later, and one API response, and claude-statusline must be the statusLine command",
+  "captured_at": null,
+  "age_seconds": null,
+  "five_hour": null,
+  "seven_day": null
+}
