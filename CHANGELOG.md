@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The minimum supported Rust version is now 1.89, for file locks in `std`.
+
 ### Added
 
+- `state` reports a `usage` object with the session (5-hour) and weekly (7-day)
+  rate-limit windows: used percentage, reset time, seconds until reset, an
+  `expired` flag, and when the value was first recorded and its age. Each
+  statusline render merges the windows Claude Code reports into
+  `$XDG_STATE_HOME/claude-statusline/usage.json` (default
+  `~/.local/state/...`), so an idle session's older numbers never replace
+  newer ones. `usage` is also reported off macOS, where `supported` is `false`.
 - `state` reports `charge_held`, true on AC while Optimized Battery Charging
   or a charge limit holds the charge back. A battery draining to such a hold
   on a charger of 60 W or more, above 50%, is now tier `full`.

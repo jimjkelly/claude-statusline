@@ -1,5 +1,5 @@
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Deserialize a field, falling back to `T::default()` when its shape does
 /// not match. Claude Code's schema evolves independently of this crate, so a
@@ -78,7 +78,7 @@ pub struct RateLimits {
     pub seven_day: Option<Window>,
 }
 
-#[derive(Deserialize, Debug, Clone, Copy)]
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
 pub struct Window {
     pub used_percentage: f64,
     pub resets_at: i64,

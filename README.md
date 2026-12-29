@@ -121,8 +121,8 @@ silently dropped.
 
 ## `state`
 
-`claude-statusline state` prints the machine's screen-lock and power state
-as one line of JSON, for hooks and scripts:
+`claude-statusline state` prints the machine's screen-lock and power state,
+and the latest rate-limit usage, as one line of JSON, for hooks and scripts:
 
 ```json
 {
@@ -139,7 +139,29 @@ as one line of JSON, for hooks and scripts:
     "adapter_watts": 30
   },
   "tier": "conserve",
-  "reason": "on AC (30 W) but battery draining 6.1 W"
+  "reason": "on AC (30 W) but battery draining 6.1 W",
+  "usage": {
+    "status": "ok",
+    "reason": null,
+    "captured_at": 1749246400,
+    "age_seconds": 12,
+    "five_hour": {
+      "used_percent": 27.0,
+      "resets_at": 1749250000,
+      "resets_in_seconds": 3588,
+      "expired": false,
+      "captured_at": 1749246400,
+      "age_seconds": 12
+    },
+    "seven_day": {
+      "used_percent": 34.0,
+      "resets_at": 1749500000,
+      "resets_in_seconds": 253588,
+      "expired": false,
+      "captured_at": 1749245812,
+      "age_seconds": 600
+    }
+  }
 }
 ```
 
@@ -148,7 +170,7 @@ readable battery. `adapter_watts` is `null` on battery. `charge_held` is
 true on AC while the battery controller holds the charge back on purpose
 (`ChargerData.NotChargingReason` is non-zero), as Optimized Battery Charging
 and charge limits do; macOS may run the machine from the battery meanwhile.
-Off macOS the output is `{"supported":false}`.
+Off macOS `supported` is `false` and only `usage` is reported.
 
 The tier suggests how hard to work:
 
@@ -165,6 +187,56 @@ The tier suggests how hard to work:
 Readings come from CoreGraphics and the `AppleSmartBattery` IOKit registry
 entry, without spawning processes. The battery gauge refreshes its averaged
 current roughly every 90 seconds.
+
+### `usage`
+
+Claude Code passes rate-limit usage only to the statusline command, so each
+render records the windows it received in
+`$XDG_STATE_HOME/claude-statusline/usage.json` (default
+`~/.local/state/claude-statusline/usage.json`) and `state` reads that file
+back. A failure never affects the statusline; `--debug` prints it to stderr.
+
+The numbers are account-wide, but an idle session keeps rendering the ones it
+last received. So each render is merged into the file, window by window:
+
+- A window with a later reset time replaces the stored one, whatever its
+  percentage. Reset times within 5 minutes of each other count as the same
+  window.
+- Within the same window the higher percentage wins, since usage only grows.
+- A window the render lacks keeps its stored value.
+
+A lock file beside the snapshot keeps concurrent renders from losing each
+other's updates. A render that cannot get the lock within 50 ms skips
+recording.
+
+If usage drops within a window, as after switching accounts or changing plan,
+the old higher value stays until that window resets. Delete `usage.json` to
+start afresh.
+
+- `status` is `ok` or `unavailable`. `unavailable` means no snapshot exists
+  yet or it cannot be read, and `reason` says why; every other key is then
+  `null`. Claude Code only sends `rate_limits` for claude.ai Pro, Max and
+  Ultra logins (not API-key billing), from v2.1.80, after the first API
+  response of a session. `claude-statusline` must be the `statusLine` command.
+- `five_hour` and `seven_day` are each `null` when Claude Code has never
+  reported that window. Otherwise it has `used_percent` (0 to 100), `resets_at`
+  (epoch seconds), `resets_in_seconds` (0 once passed) and `expired`, true
+  when the reset has passed since the snapshot, so `used_percent` describes
+  a window that is over and the real usage is unknown.
+- Each window's `captured_at` and `age_seconds` say when that value was first
+  recorded. A render repeating the same value does not reset the age, because
+  it may come from an idle session. A large age therefore means either that
+  usage has not grown or that no session has reported newer numbers; treat
+  `used_percent` as a lower bound. A small age means the value is new to the
+  file, not that Claude Code fetched it just then.
+- The top-level `captured_at` and `age_seconds` are those of the window
+  recorded most recently.
+
+For example, to pause when the session window is nearly spent:
+
+```bash
+claude-statusline state | jq -r '.usage.five_hour // empty | select(.expired | not) | .used_percent'
+```
 
 ## License
 

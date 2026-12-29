@@ -8,3 +8,4 @@ pub mod input;
 pub mod pace;
 pub mod render;
 pub mod theme;
+pub mod usage;

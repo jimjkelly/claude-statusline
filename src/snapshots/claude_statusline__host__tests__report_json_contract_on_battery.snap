@@ -1,6 +1,6 @@
 ---
 source: src/host.rs
-expression: "Report::new(Some(with_presence(battery(42))))"
+expression: "Report::new(Some(with_presence(battery(42))), no_usage())"
 ---
 {
   "supported": true,
@@ -19,5 +19,13 @@ expression: "Report::new(Some(with_presence(battery(42))))"
     "adapter_watts": null
   },
   "tier": "conserve",
-  "reason": "on battery at 42%, drawing 9.8 W"
+  "reason": "on battery at 42%, drawing 9.8 W",
+  "usage": {
+    "status": "unavailable",
+    "reason": "Claude Code has not reported rate limits yet: it needs a claude.ai subscription login, v2.1.80 or later, and one API response, and claude-statusline must be the statusLine command",
+    "captured_at": null,
+    "age_seconds": null,
+    "five_hour": null,
+    "seven_day": null
+  }
 }
