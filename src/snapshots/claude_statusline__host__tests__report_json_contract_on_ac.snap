@@ -1,6 +1,6 @@
 ---
 source: src/host.rs
-expression: "Report::new(Some(with_presence(ac(-480, 78))), no_usage())"
+expression: "Report::new(Some(with_presence(ac(-480, 78))), no_usage(), no_session())"
 ---
 {
   "supported": true,
@@ -26,6 +26,16 @@ expression: "Report::new(Some(with_presence(ac(-480, 78))), no_usage())"
     "captured_at": null,
     "age_seconds": null,
     "five_hour": null,
-    "seven_day": null
+    "seven_day": null,
+    "weekly_pace": null
+  },
+  "session": {
+    "status": "unavailable",
+    "reason": "no session",
+    "id": null,
+    "captured_at": null,
+    "age_seconds": null,
+    "context": null,
+    "cost_usd": null
   }
 }

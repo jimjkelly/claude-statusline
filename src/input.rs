@@ -29,6 +29,8 @@ where
 #[serde(default)]
 pub struct Input {
     #[serde(deserialize_with = "lenient")]
+    pub session_id: String,
+    #[serde(deserialize_with = "lenient")]
     pub model: Model,
     #[serde(deserialize_with = "lenient")]
     pub workspace: Workspace,
@@ -40,6 +42,10 @@ pub struct Input {
     pub rate_limits: RateLimits,
     #[serde(deserialize_with = "lenient_option")]
     pub pr: Option<Pr>,
+    /// Width the Cursor CLI gives the statusline. Claude Code sets `COLUMNS`
+    /// instead.
+    #[serde(deserialize_with = "lenient_option")]
+    pub render_width_chars: Option<usize>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone)]
@@ -57,7 +63,9 @@ pub struct Workspace {
 #[derive(Deserialize, Debug, Default, Clone)]
 #[serde(default)]
 pub struct Cost {
-    pub total_cost_usd: f64,
+    /// `None` when not sent, as by the Cursor CLI.
+    #[serde(deserialize_with = "lenient_option")]
+    pub total_cost_usd: Option<f64>,
     pub total_duration_ms: u64,
     pub total_lines_added: u64,
     pub total_lines_removed: u64,
@@ -66,7 +74,13 @@ pub struct Cost {
 #[derive(Deserialize, Debug, Default, Clone)]
 #[serde(default)]
 pub struct ContextWindow {
-    pub used_percentage: Option<u32>,
+    /// Whole in Claude Code, fractional in the Cursor CLI.
+    #[serde(deserialize_with = "lenient_option")]
+    pub used_percentage: Option<f64>,
+    #[serde(deserialize_with = "lenient_option")]
+    pub total_input_tokens: Option<u64>,
+    #[serde(deserialize_with = "lenient_option")]
+    pub context_window_size: Option<u64>,
 }
 
 #[derive(Deserialize, Debug, Default, Clone)]
@@ -120,7 +134,7 @@ mod tests {
             input.workspace.current_dir,
             "/Users/me/dev/claude-statusline"
         );
-        assert!((input.cost.total_cost_usd - 1.234).abs() < 1e-9);
+        assert_eq!(input.cost.total_cost_usd, Some(1.234));
         let five = input.rate_limits.five_hour.unwrap();
         assert!((five.used_percentage - 27.0).abs() < 1e-9);
         assert_eq!(five.resets_at, 1_749_250_000);
@@ -151,7 +165,7 @@ mod tests {
     fn parses_no_rate_limits_fixture() {
         let bytes = include_bytes!("../tests/fixtures/no_rate_limits.json");
         let input = Input::from_reader(&bytes[..]).unwrap();
-        assert_eq!(input.context_window.used_percentage, Some(12));
+        assert_eq!(input.context_window.used_percentage, Some(12.0));
         assert!(input.rate_limits.five_hour.is_none());
     }
 
@@ -186,9 +200,9 @@ mod tests {
             "context_window": {"used_percentage": 39}
         }"#;
         let input = Input::from_reader(&raw[..]).unwrap();
-        assert!((input.cost.total_cost_usd - 0.0).abs() < f64::EPSILON);
+        assert_eq!(input.cost.total_cost_usd, None);
         assert_eq!(input.model.display_name, "Opus 4.7");
-        assert_eq!(input.context_window.used_percentage, Some(39));
+        assert_eq!(input.context_window.used_percentage, Some(39.0));
     }
 
     #[expect(

@@ -1,0 +1,27 @@
+{
+  "session_id": "cursor-fixture",
+  "transcript_path": "/Users/me/.cursor/projects/demo/transcript.jsonl",
+  "cwd": "/Users/me/dev/claude-statusline",
+  "render_width_chars": 72,
+  "autorun": false,
+  "model": {
+    "id": "default",
+    "display_name": "Auto",
+    "param_summary": "(Thinking)",
+    "max_mode": false
+  },
+  "workspace": {
+    "current_dir": "/Users/me/dev/claude-statusline",
+    "project_dir": "/Users/me/.cursor/projects/demo",
+    "added_dirs": []
+  },
+  "version": "2026.09.28",
+  "context_window": {
+    "total_input_tokens": 69000,
+    "total_output_tokens": 1200,
+    "context_window_size": 200000,
+    "used_percentage": 34.5,
+    "remaining_percentage": 65.5,
+    "current_usage": null
+  }
+}

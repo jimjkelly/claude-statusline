@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `state` reports a `session` object with the context window and cost of the
+  session whose agent runs it, or of `--session <id>`. Each statusline render
+  records them in `sessions/<session id>.json` beside `usage.json`.
+- `state` reports `usage.weekly_pace`: weekly usage against an even spend.
+- Cursor CLI payloads: a fractional context percentage no longer drops the
+  context segment, and the width Cursor sends is used for the layout.
 - `state` reports a `usage` object with the session (5-hour) and weekly (7-day)
   rate-limit windows: used percentage, reset time, seconds until reset, an
   `expired` flag, and when the value was first recorded and its age. Each

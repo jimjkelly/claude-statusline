@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::input::{RateLimits, Window};
+use crate::pace;
 
 const DIR_NAME: &str = "claude-statusline";
 const FILE_NAME: &str = "usage.json";
@@ -83,18 +84,24 @@ fn supersedes(seen: Window, stored: Window) -> bool {
     }
 }
 
-/// Where the snapshot lives: `$XDG_STATE_HOME/claude-statusline/usage.json`,
-/// else `~/.local/state/claude-statusline/usage.json`. `None` when neither
-/// variable names an absolute directory.
+/// Where renders leave data for `state`: `$XDG_STATE_HOME/claude-statusline`,
+/// else `~/.local/state/claude-statusline`. `None` when neither variable names
+/// an absolute directory.
 #[must_use]
-pub fn snapshot_path() -> Option<PathBuf> {
+pub fn state_dir() -> Option<PathBuf> {
     let state_home = |var: &str| {
         let dir = PathBuf::from(std::env::var_os(var)?);
         dir.is_absolute().then_some(dir)
     };
     let base = state_home("XDG_STATE_HOME")
         .or_else(|| state_home("HOME").map(|home| home.join(".local").join("state")))?;
-    Some(base.join(DIR_NAME).join(FILE_NAME))
+    Some(base.join(DIR_NAME))
+}
+
+/// The snapshot file in [`state_dir`].
+#[must_use]
+pub fn snapshot_path() -> Option<PathBuf> {
+    Some(state_dir()?.join(FILE_NAME))
 }
 
 /// Merge the windows one render saw into the snapshot at `path`. A lock file
@@ -194,6 +201,32 @@ pub struct UsageReport {
     pub age_seconds: Option<i64>,
     pub five_hour: Option<WindowReport>,
     pub seven_day: Option<WindowReport>,
+    /// `null` when the weekly window is unknown or over.
+    pub weekly_pace: Option<PaceReport>,
+}
+
+/// Weekly usage against an even spend over the seven days, as the statusline's
+/// pendulum shows it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct PaceReport {
+    /// What an even spend would have used by now, 0 to 100.
+    pub expected_percent: f64,
+    /// Used minus expected, in percentage points: positive is over pace.
+    pub delta_percent: f64,
+}
+
+impl PaceReport {
+    fn new(week: Window, now: i64) -> Option<Self> {
+        if week.resets_at <= now {
+            return None;
+        }
+        let pace = pace::compute(week.used_percentage, week.resets_at, now)?;
+        let tenths = |v: f64| (v * 10.0).round() / 10.0;
+        Some(Self {
+            expected_percent: tenths(pace.elapsed * 100.0),
+            delta_percent: tenths(pace.delta_pct),
+        })
+    }
 }
 
 /// One rate-limit window in [`UsageReport`].
@@ -230,13 +263,16 @@ impl WindowReport {
     }
 }
 
-fn age(captured_at: i64, now: i64) -> i64 {
+pub(crate) fn age(captured_at: i64, now: i64) -> i64 {
     now.saturating_sub(captured_at).max(0)
 }
 
 const NOT_REPORTED: &str = "Claude Code has not reported rate limits yet: it needs a claude.ai \
 subscription login, v2.1.80 or later, and one API response, and claude-statusline must be the \
 statusLine command";
+
+/// Why nothing can be read when [`state_dir`] is `None`.
+pub const NO_STATE_DIR: &str = "neither XDG_STATE_HOME nor HOME names an absolute directory";
 
 impl UsageReport {
     fn unavailable(reason: String) -> Self {
@@ -247,6 +283,7 @@ impl UsageReport {
             age_seconds: None,
             five_hour: None,
             seven_day: None,
+            weekly_pace: None,
         }
     }
 
@@ -268,6 +305,9 @@ impl UsageReport {
                     age_seconds: captured_at.map(|at| age(at, now)),
                     five_hour: snapshot.five_hour.map(|w| WindowReport::new(w, now)),
                     seven_day: snapshot.seven_day.map(|w| WindowReport::new(w, now)),
+                    weekly_pace: snapshot
+                        .seven_day
+                        .and_then(|w| PaceReport::new(w.window, now)),
                 }
             }
         }
@@ -279,9 +319,7 @@ impl UsageReport {
     pub fn read(path: Option<&Path>, now: i64) -> Self {
         match path {
             Some(path) => Self::new(&load(path), now),
-            None => Self::unavailable(
-                "neither XDG_STATE_HOME nor HOME names an absolute directory".to_string(),
-            ),
+            None => Self::unavailable(NO_STATE_DIR.to_string()),
         }
     }
 }
@@ -507,6 +545,22 @@ mod tests {
         assert_eq!(report.seven_day.unwrap().age_seconds, 40);
         assert_eq!(report.captured_at, Some(1_060));
         assert_eq!(report.age_seconds, Some(40));
+    }
+
+    #[test]
+    fn weekly_pace_compares_usage_with_an_even_spend() {
+        const DAY: i64 = 86_400;
+        let week = window(34.0, 7 * DAY);
+        let pace = |now| PaceReport::new(week, now);
+        assert_eq!(
+            pace(7 * DAY / 2),
+            Some(PaceReport {
+                expected_percent: 50.0,
+                delta_percent: -16.0,
+            })
+        );
+        assert_eq!(pace(7 * DAY), None);
+        assert_eq!(pace(8 * DAY), None);
     }
 
     #[test]

@@ -19,10 +19,14 @@ pub struct Cli {
     pub debug: bool,
 }
 
-#[derive(Subcommand, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Print screen-lock, power and work-tier state as JSON, for hooks and scripts.
-    State,
+    /// Print host, rate-limit and session state as JSON, for agents, hooks and scripts.
+    State {
+        /// Report this session. Defaults to the one whose agent runs the command.
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+    },
 }
 
 impl Cli {

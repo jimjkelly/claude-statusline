@@ -99,12 +99,11 @@ fn ctx_segment(input: &Input, opts: RenderOptions, out: &mut String) {
     let Some(pct) = input.context_window.used_percentage else {
         return;
     };
-    let pct_f = f64::from(pct);
-    let bar = bar::render(pct_f, 12);
-    let color = color::threshold(pct_f, 60.0, 85.0);
+    let bar = bar::render(pct, 12);
+    let color = color::threshold(pct, 60.0, 85.0);
     let _ = write!(out, "{} [", opts.theme.ctx());
     paint(out, color, opts.color_enabled, &bar);
-    let _ = write!(out, "] {pct}%");
+    let _ = write!(out, "] {pct:.0}%");
 }
 
 fn pace_segment(input: &Input, opts: RenderOptions, out: &mut String) {
@@ -128,7 +127,7 @@ fn pace_segment(input: &Input, opts: RenderOptions, out: &mut String) {
 }
 
 fn cost_segment(input: &Input, opts: RenderOptions, out: &mut String) {
-    let amount = input.cost.total_cost_usd;
+    let amount = input.cost.total_cost_usd.unwrap_or(0.0);
     if amount <= 0.0 {
         return;
     }

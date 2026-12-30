@@ -1,0 +1,13 @@
+---
+source: src/session.rs
+expression: "read(&tempdir(\"contract-none\"), \"s1\", 1_100)"
+---
+{
+  "status": "unavailable",
+  "reason": "no statusline render has recorded this session: claude-statusline must be the statusLine command of Claude Code or the Cursor CLI (the Cursor editor has none)",
+  "id": "s1",
+  "captured_at": null,
+  "age_seconds": null,
+  "context": null,
+  "cost_usd": null
+}
