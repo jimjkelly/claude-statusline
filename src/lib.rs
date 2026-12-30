@@ -7,5 +7,6 @@ pub mod host;
 pub mod input;
 pub mod pace;
 pub mod render;
+pub mod session;
 pub mod theme;
 pub mod usage;

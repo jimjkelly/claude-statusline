@@ -1,4 +1,5 @@
 {
+  "session_id": "claude-fixture",
   "model": { "id": "claude-opus-4-7", "display_name": "Opus 4.7" },
   "workspace": { "current_dir": "/Users/me/dev/claude-statusline" },
   "cost": {
@@ -8,6 +9,7 @@
     "total_lines_removed": 7
   },
   "context_window": {
+    "total_input_tokens": 78000,
     "context_window_size": 200000,
     "used_percentage": 39,
     "remaining_percentage": 61

@@ -8,6 +8,7 @@ use claude_statusline::git;
 use claude_statusline::host::{self, Report};
 use claude_statusline::input::Input;
 use claude_statusline::render::{render, Local, RenderOptions};
+use claude_statusline::session::{self, SessionId, SessionReport};
 use claude_statusline::theme::Theme;
 use claude_statusline::usage::{self, UsageReport};
 
@@ -93,36 +94,52 @@ fn run(args: &Cli) -> anyhow::Result<String> {
         host: host::read_power(),
     };
     let now = now_epoch();
-    record_usage(&input, now, args.debug);
-    let opts = RenderOptions::new(theme, color_on, now, columns());
+    record(&input, now, args.debug);
+    let width = input.render_width_chars.unwrap_or_else(columns);
+    let opts = RenderOptions::new(theme, color_on, now, width);
 
     Ok(render(&input, local, opts))
 }
 
-/// Record the rate limits this render saw for `state`. A failure must not
-/// disturb the render, so it is reported only under `--debug`.
-fn record_usage(input: &Input, now: i64, debug: bool) {
-    let Some(path) = usage::snapshot_path() else {
-        return;
-    };
-    if let Err(e) = usage::record(&path, &input.rate_limits, now) {
-        if debug {
+/// Record the rate limits and session values this render saw for `state`. A
+/// failure must not disturb the render, so it is reported only under `--debug`.
+fn record(input: &Input, now: i64, debug: bool) {
+    let warn = |what: &str, result: io::Result<()>| {
+        if let (Err(e), true) = (result, debug) {
             let mut err = io::stderr().lock();
-            let _ = writeln!(err, "claude-statusline: cannot record usage: {e}");
+            let _ = writeln!(err, "claude-statusline: cannot record {what}: {e}");
         }
+    };
+    if let Some(path) = usage::snapshot_path() {
+        warn("usage", usage::record(&path, &input.rate_limits, now));
+    }
+    if let Some(dir) = usage::state_dir() {
+        warn("session", session::record(&dir, input, now));
     }
 }
 
-/// The `state` subcommand: machine state as one line of JSON.
-fn state() -> anyhow::Result<String> {
-    let usage = UsageReport::read(usage::snapshot_path().as_deref(), now_epoch());
-    Ok(serde_json::to_string(&Report::new(host::read(), usage))?)
+/// The `state` subcommand: host, usage and session state as one line of JSON.
+fn state(session: Option<&str>) -> anyhow::Result<String> {
+    let now = now_epoch();
+    let usage = UsageReport::read(usage::snapshot_path().as_deref(), now);
+    let session = match SessionId::resolve(session, |name| std::env::var(name).ok()) {
+        Ok(id) => match usage::state_dir() {
+            Some(dir) => SessionReport::read(&dir, id, now),
+            None => SessionReport::unavailable(Some(id), usage::NO_STATE_DIR.to_string()),
+        },
+        Err(reason) => SessionReport::unavailable(None, reason),
+    };
+    Ok(serde_json::to_string(&Report::new(
+        host::read(),
+        usage,
+        session,
+    ))?)
 }
 
 fn main() -> anyhow::Result<()> {
     let args = Cli::parse_args();
-    let output = match args.command {
-        Some(Command::State) => state()?,
+    let output = match &args.command {
+        Some(Command::State { session }) => state(session.as_deref())?,
         None => run(&args)?,
     };
     let mut stdout = io::stdout().lock();

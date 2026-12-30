@@ -15,5 +15,6 @@ expression: "UsageReport::new(&Loaded::Found(snapshot()), 1_100)"
     "captured_at": 1000,
     "age_seconds": 100
   },
-  "seven_day": null
+  "seven_day": null,
+  "weekly_pace": null
 }

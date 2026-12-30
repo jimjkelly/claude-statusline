@@ -1,0 +1,17 @@
+---
+source: src/session.rs
+expression: "read(&dir, \"s1\", 1_100)"
+---
+{
+  "status": "ok",
+  "reason": null,
+  "id": "s1",
+  "captured_at": 1000,
+  "age_seconds": 100,
+  "context": {
+    "used_percent": 39.0,
+    "used_tokens": 1000,
+    "window_tokens": 200000
+  },
+  "cost_usd": 1.5
+}

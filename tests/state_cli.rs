@@ -22,8 +22,22 @@ fn state_prints_json_with_supported_flag() {
 }
 
 fn state_json(state_home: &std::path::Path) -> serde_json::Value {
+    state_json_with(state_home, &[], &[])
+}
+
+/// `state` with extra arguments and only the given session variables set: the
+/// tests themselves may run inside an agent.
+fn state_json_with(
+    state_home: &std::path::Path,
+    args: &[&str],
+    vars: &[(&str, &str)],
+) -> serde_json::Value {
     let out = Command::new(env!("CARGO_BIN_EXE_claude-statusline"))
         .arg("state")
+        .args(args)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("CURSOR_CONVERSATION_ID")
+        .envs(vars.iter().copied())
         .env("XDG_STATE_HOME", state_home)
         .output()
         .unwrap();
@@ -151,4 +165,53 @@ fn render_lacking_a_window_keeps_the_stored_one() {
     );
     assert_eq!(usage["five_hour"]["used_percent"], 10.0);
     assert_eq!(usage["seven_day"]["used_percent"], 50.0);
+}
+
+#[test]
+fn each_agent_finds_its_own_session() {
+    let home = scratch("sessions");
+    render("tests/fixtures/full.json", &home);
+    render("tests/fixtures/cursor.json", &home);
+
+    let claude = ("CLAUDE_CODE_SESSION_ID", "claude-fixture");
+    let cursor = ("CURSOR_CONVERSATION_ID", "cursor-fixture");
+    let session = &state_json_with(&home, &[], &[claude])["session"];
+    assert_eq!(session["status"], "ok");
+    assert_eq!(session["context"]["used_percent"], 39.0);
+    assert_eq!(session["context"]["used_tokens"], 78_000);
+    assert_eq!(session["cost_usd"], 1.234);
+
+    let session = &state_json_with(&home, &[], &[cursor])["session"];
+    assert_eq!(session["context"]["used_percent"], 34.5);
+    assert!(session["cost_usd"].is_null());
+
+    let session = &state_json_with(&home, &[], &[claude, cursor])["session"];
+    assert_eq!(session["status"], "unavailable");
+
+    let args = ["--session", "cursor-fixture"];
+    let session = &state_json_with(&home, &args, &[claude])["session"];
+    assert_eq!(session["id"], "cursor-fixture");
+}
+
+#[test]
+fn state_without_a_session_still_reports_the_rest() {
+    let home = scratch("no-session");
+    render("tests/fixtures/full.json", &home);
+    let json = state_json(&home);
+    assert_eq!(json["session"]["status"], "unavailable");
+    assert!(json["session"]["reason"].is_string());
+    assert_eq!(json["usage"]["status"], "ok");
+}
+
+#[test]
+fn cursor_payload_sets_the_width_and_keeps_fractional_context() {
+    let home = scratch("cursor-width");
+    let input = std::fs::read_to_string("tests/fixtures/cursor.json").unwrap();
+    let wide = String::from_utf8(render("tests/fixtures/cursor.json", &home).stdout).unwrap();
+    assert!(wide.contains("Ctx ["), "{wide}");
+    let fixture = home.join("narrow.json");
+    std::fs::write(&fixture, input.replace(": 72", ": 10")).unwrap();
+    let narrow = render(fixture.to_str().unwrap(), &home);
+    let narrow = String::from_utf8(narrow.stdout).unwrap();
+    assert_ne!(narrow, wide);
 }

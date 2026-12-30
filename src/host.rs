@@ -6,6 +6,7 @@
 
 use serde::Serialize;
 
+use crate::session::SessionReport;
 use crate::usage::UsageReport;
 
 #[cfg(target_os = "macos")]
@@ -180,6 +181,7 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub usage: UsageReport,
+    pub session: SessionReport,
 }
 
 /// The `presence` object in [`Report`].
@@ -205,7 +207,7 @@ pub struct PowerReport {
 
 impl Report {
     #[must_use]
-    pub fn new(snapshot: Option<Snapshot>, usage: UsageReport) -> Self {
+    pub fn new(snapshot: Option<Snapshot>, usage: UsageReport, session: SessionReport) -> Self {
         let Some(snapshot) = snapshot else {
             return Self {
                 supported: false,
@@ -214,6 +216,7 @@ impl Report {
                 tier: None,
                 reason: None,
                 usage,
+                session,
             };
         };
         Self {
@@ -235,6 +238,7 @@ impl Report {
             tier: Some(snapshot.tier()),
             reason: Some(snapshot.reason()),
             usage,
+            session,
         }
     }
 }
@@ -417,6 +421,10 @@ mod tests {
         UsageReport::new(&Loaded::Missing, 0)
     }
 
+    fn no_session() -> SessionReport {
+        SessionReport::unavailable(None, "no session".to_string())
+    }
+
     fn with_presence(mut snapshot: Snapshot) -> Snapshot {
         snapshot.presence = Some(Presence {
             locked: true,
@@ -428,12 +436,20 @@ mod tests {
     /// Pins the JSON that `claude-guard` and other hooks parse with jq.
     #[test]
     fn report_json_contract_on_ac() {
-        insta::assert_json_snapshot!(Report::new(Some(with_presence(ac(-480, 78))), no_usage()));
+        insta::assert_json_snapshot!(Report::new(
+            Some(with_presence(ac(-480, 78))),
+            no_usage(),
+            no_session()
+        ));
     }
 
     #[test]
     fn report_json_contract_on_battery() {
-        insta::assert_json_snapshot!(Report::new(Some(with_presence(battery(42))), no_usage()));
+        insta::assert_json_snapshot!(Report::new(
+            Some(with_presence(battery(42))),
+            no_usage(),
+            no_session()
+        ));
     }
 
     #[test]
@@ -448,17 +464,18 @@ mod tests {
 
     #[test]
     #[expect(clippy::unwrap_used, reason = "serializing a plain struct cannot fail")]
-    fn unsupported_report_has_only_usage() {
-        let json = serde_json::to_value(Report::new(None, no_usage())).unwrap();
+    fn unsupported_report_has_only_usage_and_session() {
+        let json = serde_json::to_value(Report::new(None, no_usage(), no_session())).unwrap();
         let keys: Vec<_> = json.as_object().unwrap().keys().cloned().collect();
-        assert_eq!(keys, ["supported", "usage"]);
+        assert_eq!(keys, ["session", "supported", "usage"]);
         assert_eq!(json["supported"], false);
     }
 
     #[test]
     #[expect(clippy::unwrap_used, reason = "serializing a plain struct cannot fail")]
     fn supported_report_carries_tier_and_rounded_watts() {
-        let json = serde_json::to_value(Report::new(Some(ac(-480, 78)), no_usage())).unwrap();
+        let json = serde_json::to_value(Report::new(Some(ac(-480, 78)), no_usage(), no_session()))
+            .unwrap();
         assert_eq!(json["supported"], true);
         assert_eq!(json["tier"], "conserve");
         assert_eq!(json["reason"], "on AC (30 W) but battery draining 6.1 W");

@@ -8,5 +8,6 @@ expression: "UsageReport::new(&Loaded::Missing, 1_100)"
   "captured_at": null,
   "age_seconds": null,
   "five_hour": null,
-  "seven_day": null
+  "seven_day": null,
+  "weekly_pace": null
 }

@@ -1,6 +1,6 @@
 # claude-statusline
 
-A small Rust statusline for Claude Code. Three lines, color-coded, with
+A small Rust statusline for Claude Code and the Cursor CLI. Three lines, color-coded, with
 session (5-hour) and weekly (7-day) rate-limit usage front and center.
 
 ```
@@ -84,6 +84,30 @@ Responsive collapse needs **Claude Code 2.1.153 or later**, which exports
 width cannot be detected any other way; on older versions the layout falls
 back to a fixed 80 columns.
 
+### Cursor CLI
+
+The Cursor CLI (`agent`) pipes a similar payload to its own statusline
+command. Add to `~/.cursor/cli-config.json` while no `agent` session is
+running, since a session can overwrite the file on exit:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "/absolute/path/to/claude-statusline",
+    "padding": 0,
+    "updateIntervalMs": 2000,
+    "timeoutMs": 2000
+  }
+}
+```
+
+It shows the model, context window, directory, branch and power. Cursor sends
+no rate limits or cost, so those segments are absent. This is built from
+community descriptions of Cursor's payload and has not been run against a live
+session. The Cursor editor has no statusline command, so there
+`claude-statusline state` reports the machine's state but no `session`.
+
 ## Flags
 
 - `--nerd` — use Nerd Font glyphs in place of text labels.
@@ -121,8 +145,9 @@ silently dropped.
 
 ## `state`
 
-`claude-statusline state` prints the machine's screen-lock and power state,
-and the latest rate-limit usage, as one line of JSON, for hooks and scripts:
+`claude-statusline state` prints one line of JSON for agents, hooks and
+scripts. It covers three scopes: the machine (`presence`, `power`, `tier`), the
+Claude account (`usage`) and one agent session (`session`):
 
 ```json
 {
@@ -160,7 +185,21 @@ and the latest rate-limit usage, as one line of JSON, for hooks and scripts:
       "expired": false,
       "captured_at": 1749245812,
       "age_seconds": 600
-    }
+    },
+    "weekly_pace": { "expected_percent": 58.1, "delta_percent": -24.1 }
+  },
+  "session": {
+    "status": "ok",
+    "reason": null,
+    "id": "3672f593-4910-5b22-b675-2fb7b281e8ab",
+    "captured_at": 1749246400,
+    "age_seconds": 12,
+    "context": {
+      "used_percent": 39.0,
+      "used_tokens": 78000,
+      "window_tokens": 200000
+    },
+    "cost_usd": 1.234
   }
 }
 ```
@@ -170,9 +209,10 @@ readable battery. `adapter_watts` is `null` on battery. `charge_held` is
 true on AC while the battery controller holds the charge back on purpose
 (`ChargerData.NotChargingReason` is non-zero), as Optimized Battery Charging
 and charge limits do; macOS may run the machine from the battery meanwhile.
-Off macOS `supported` is `false` and only `usage` is reported.
+Off macOS `supported` is `false` and only `usage` and `session` are reported.
 
-The tier suggests how hard to work:
+The tier suggests how hard to work given the power situation. It does not
+consider `usage` or `session`:
 
 | Source | Battery | Tier |
 | --- | --- | --- |
@@ -231,11 +271,57 @@ start afresh.
   file, not that Claude Code fetched it just then.
 - The top-level `captured_at` and `age_seconds` are those of the window
   recorded most recently.
+- `weekly_pace` compares `seven_day` with an even spend over the week, as the
+  pendulum does: `delta_percent` is used minus expected, so positive means over
+  pace. It is a lower bound like `used_percent`, and `null` once the window has
+  expired.
 
 For example, to pause when the session window is nearly spent:
 
 ```bash
 claude-statusline state | jq -r '.usage.five_hour // empty | select(.expired | not) | .used_percent'
+```
+
+### `session`
+
+Each render also records its session's context window and cost in
+`sessions/<session id>.json`, beside `usage.json`. The latest render wins, and
+files untouched for 30 days are deleted.
+
+`state` reports the session whose agent runs it, from `CLAUDE_CODE_SESSION_ID`
+(Claude Code) or `CURSOR_CONVERSATION_ID` (Cursor, undocumented there). If both
+are set, one agent started the other and `state` cannot tell which is calling,
+so it reports `unavailable`. `--session <id>` overrides both.
+
+- `status` is `ok` or `unavailable`, with the `reason`, as for `usage`.
+- `context` describes the main conversation. A subagent that shares its
+  parent's session ID sees the parent's numbers, not its own.
+- `context.used_percent` is the agent's own figure. Claude Code 2.1.336 and
+  later measures it against the auto-compact window, so it can be higher than
+  `used_tokens / window_tokens`. It and `used_tokens` are `null` before the
+  first response and after a compaction, until the next response.
+- `cost_usd` is the agent's client-side estimate, `null` when not sent.
+- `age_seconds` counts from when these values were first recorded. The
+  statusline runs between responses, so numbers can lag within a long turn.
+
+For example, this Claude Code hook tells Claude when context is nearly full.
+Add it to `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "claude-statusline state | jq -r '.session.context.used_percent // 0 | select(. >= 80) | \"Context is \\(round)% full. Save progress notes before starting large work.\"'"
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
 
 ## License
